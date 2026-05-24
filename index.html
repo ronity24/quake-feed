@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Quake Feed</title>
+
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <style>
+    :root {
+      --glass: rgba(10, 12, 20, 0.82);
+      --border: rgba(255, 255, 255, 0.1);
+      --text: #f0f6fc;
+      --muted: #8b949e;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      overflow: hidden;
+    }
+
+    #map {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+    }
+
+    /* ── Floating header pill ── */
+    #header {
+      position: absolute;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 1000;
+      background: var(--glass);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      height: 48px;
+      padding: 0 20px;
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      color: var(--text);
+      box-shadow: 0 4px 32px rgba(0, 0, 0, 0.5);
+      white-space: nowrap;
+    }
+
+    #header h1 {
+      font-size: 0.95rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text);
+    }
+
+    .header-divider {
+      width: 1px;
+      height: 20px;
+      background: var(--border);
+      flex-shrink: 0;
+    }
+
+    #legend {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 0.72rem;
+      color: var(--muted);
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .legend-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      opacity: 0.9;
+    }
+
+    #status {
+      font-size: 0.72rem;
+      color: var(--muted);
+      letter-spacing: 0.01em;
+    }
+
+    /* ── Floating controls card ── */
+    #controls {
+      position: absolute;
+      bottom: 28px;
+      left: 12px;
+      z-index: 1000;
+      background: var(--glass);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      width: 220px;
+      box-shadow: 0 4px 32px rgba(0, 0, 0, 0.5);
+      font-size: 0.78rem;
+    }
+
+    .ctrl-section-label {
+      font-size: 0.65rem;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+
+    .ctrl-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      color: var(--text);
+    }
+
+    #mag-val {
+      font-weight: 600;
+      color: #e67e22;
+      min-width: 24px;
+      text-align: right;
+    }
+
+    #mag-slider {
+      width: 100%;
+      cursor: pointer;
+      accent-color: #e67e22;
+      margin-top: 6px;
+    }
+
+    #depth-btns {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 5px;
+    }
+
+    .depth-btn {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      border-radius: 8px;
+      padding: 5px 4px;
+      cursor: pointer;
+      font-size: 0.7rem;
+      text-align: center;
+      transition: all 0.15s ease;
+    }
+
+    .depth-btn:hover { border-color: rgba(255,255,255,0.3); color: var(--text); }
+    .depth-btn.active { background: #e67e22; border-color: #e67e22; color: #fff; font-weight: 600; }
+
+    #action-btns {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+
+    #fit-btn, #locate-btn {
+      background: transparent;
+      border: 1px solid rgba(52, 152, 219, 0.5);
+      color: #60a5fa;
+      border-radius: 8px;
+      padding: 6px 4px;
+      cursor: pointer;
+      font-size: 0.72rem;
+      text-align: center;
+      transition: all 0.15s ease;
+    }
+
+    #fit-btn:hover, #locate-btn:hover {
+      background: rgba(52, 152, 219, 0.15);
+      border-color: #60a5fa;
+    }
+
+    #fit-btn:disabled, #locate-btn:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+
+    /* ── Dark popups ── */
+    .leaflet-popup-content-wrapper {
+      background: rgba(10, 12, 20, 0.92);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      color: var(--text);
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
+      padding: 0;
+    }
+
+    .leaflet-popup-content {
+      margin: 12px 16px;
+      line-height: 1.6;
+      font-size: 0.82rem;
+    }
+
+    .leaflet-popup-tip-container { margin-top: -1px; }
+
+    .leaflet-popup-tip {
+      background: rgba(10, 12, 20, 0.92);
+    }
+
+    .leaflet-popup-close-button {
+      color: var(--muted) !important;
+      font-size: 18px !important;
+      padding: 4px 6px !important;
+    }
+
+    .leaflet-popup-close-button:hover { color: var(--text) !important; }
+  </style>
+</head>
+<body>
+
+  <div id="header">
+    <h1>Quake Feed</h1>
+    <div class="header-divider"></div>
+    <div id="legend">
+      <div class="legend-item"><div class="legend-dot" style="background:#2ecc71"></div> &lt;2</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#f1c40f"></div> 2–4</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#e67e22"></div> 4–6</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#e74c3c"></div> 6+</div>
+    </div>
+    <div class="header-divider"></div>
+    <div id="status">Loading…</div>
+  </div>
+
+  <div id="controls">
+    <div>
+      <div class="ctrl-section-label">Magnitude</div>
+      <div class="ctrl-label">
+        <span>Min M</span><span id="mag-val">0</span>
+      </div>
+      <input type="range" id="mag-slider" min="0" max="8" step="0.5" value="0">
+    </div>
+    <div>
+      <div class="ctrl-section-label">Depth</div>
+      <div id="depth-btns">
+        <button class="depth-btn active" data-depth="all">All</button>
+        <button class="depth-btn" data-depth="shallow">&lt;70 km</button>
+        <button class="depth-btn" data-depth="intermediate">70–300 km</button>
+        <button class="depth-btn" data-depth="deep">300+ km</button>
+      </div>
+    </div>
+    <div id="action-btns">
+      <button id="fit-btn">Fit Map</button>
+      <button id="locate-btn">My Location</button>
+    </div>
+  </div>
+
+  <div id="map"></div>
+
+  <script>
+    const USGS_URL = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson';
+    const REFRESH_MS = 5 * 60 * 1000;
+
+    let allFeatures = [];
+    let lastUpdated = '';
+    let filterState = { minMag: 0, depth: 'all' };
+    let locationMarker = null;
+
+    const map = L.map('map', { minZoom: 2, zoomControl: false });
+    map.fitWorld({ padding: [0, 0] });
+
+    L.control.zoom({ position: 'topright' }).addTo(map);
+
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+      maxZoom: 19,
+
+      attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors © <a href="https://carto.com/attributions">CARTO</a>'
+    }).addTo(map);
+
+    const markerLayer = L.layerGroup().addTo(map);
+
+    function quakeColor(mag) {
+      if (mag >= 6) return '#e74c3c';
+      if (mag >= 4) return '#e67e22';
+      if (mag >= 2) return '#f1c40f';
+      return '#2ecc71';
+    }
+
+    function quakeRadius(mag) {
+      return Math.max(3, mag * mag * 1.5);
+    }
+
+    function formatTime(epochMs) {
+      return new Date(epochMs).toLocaleString();
+    }
+
+    function buildPopup(props, depth) {
+      const mag = props.mag != null ? props.mag.toFixed(1) : 'N/A';
+      const place = props.place || 'Unknown location';
+      const time = formatTime(props.time);
+      const depthKm = depth != null ? depth.toFixed(1) + ' km' : 'N/A';
+      const link = props.url
+        ? `<a href="${props.url}" target="_blank" rel="noopener">USGS event page</a>`
+        : '';
+
+      return `
+        <strong style="font-size:0.95em">M${mag}</strong> <span style="color:#8b949e">— ${place}</span><br>
+        <span style="color:#8b949e;font-size:0.82em">${time}</span><br>
+        <span style="color:#8b949e">Depth:</span> ${depthKm}<br>
+        ${link ? `<a href="${props.url}" target="_blank" rel="noopener" style="color:#60a5fa;text-decoration:none">USGS event page ↗</a>` : ''}
+      `.trim();
+    }
+
+    function renderQuakes(features) {
+      markerLayer.clearLayers();
+
+      for (const feature of features) {
+        const props = feature.properties;
+        const coords = feature.geometry && feature.geometry.coordinates;
+
+        if (!coords) continue;
+
+        const [lon, lat, depth] = coords;
+        const mag = props.mag != null ? props.mag : 0;
+
+        const circle = L.circleMarker([lat, lon], {
+          radius: quakeRadius(mag),
+          fillColor: quakeColor(mag),
+          color: '#fff',
+          weight: 1,
+          fillOpacity: 0.6,
+          opacity: 0.8
+        });
+
+        circle.bindPopup(buildPopup(props, depth));
+        markerLayer.addLayer(circle);
+      }
+    }
+
+    function updateStatus(text) {
+      document.getElementById('status').textContent = text;
+    }
+
+    function getFilteredFeatures() {
+      return allFeatures.filter(function(f) {
+        const mag = f.properties.mag ?? 0;
+        const depth = f.geometry?.coordinates?.[2] ?? 0;
+        if (mag < filterState.minMag) return false;
+        if (filterState.depth === 'shallow'      && depth >= 70)                   return false;
+        if (filterState.depth === 'intermediate' && (depth < 70 || depth >= 300))  return false;
+        if (filterState.depth === 'deep'         && depth < 300)                   return false;
+        return true;
+      });
+    }
+
+    function renderFiltered() {
+      const filtered = getFilteredFeatures();
+      renderQuakes(filtered);
+      const count = filtered.length;
+      const total = allFeatures.length;
+      const countStr = count === total ? `${count}` : `${count}/${total}`;
+      updateStatus(`${countStr} earthquake${count !== 1 ? 's' : ''} · Updated ${lastUpdated}`);
+    }
+
+    async function fetchAndRender() {
+      updateStatus('Refreshing…');
+      try {
+        const response = await fetch(USGS_URL);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        allFeatures = data.features || [];
+        lastUpdated = new Date().toLocaleTimeString();
+        renderFiltered();
+      } catch (err) {
+        updateStatus('Error loading data — will retry in 5 min');
+        console.error('Quake fetch failed:', err);
+      }
+    }
+
+    document.getElementById('mag-slider').addEventListener('input', function() {
+      filterState.minMag = parseFloat(this.value);
+      document.getElementById('mag-val').textContent = this.value;
+      renderFiltered();
+    });
+
+    document.querySelectorAll('.depth-btn').forEach(function(btn) {
+      btn.addEventListener('click', function() {
+        document.querySelectorAll('.depth-btn').forEach(b => b.classList.remove('active'));
+        this.classList.add('active');
+        filterState.depth = this.dataset.depth;
+        renderFiltered();
+      });
+    });
+
+    document.getElementById('fit-btn').addEventListener('click', function() {
+      if (markerLayer.getLayers().length > 0) {
+        map.fitBounds(markerLayer.getBounds(), { padding: [20, 20] });
+      }
+    });
+
+    function placeLocationMarker(lat, lon, label) {
+      if (locationMarker) map.removeLayer(locationMarker);
+      locationMarker = L.circleMarker([lat, lon], {
+        radius: 10,
+        fillColor: '#3498db',
+        color: '#fff',
+        weight: 3,
+        fillOpacity: 0.9,
+        opacity: 1
+      }).bindPopup(label).addTo(map).openPopup();
+    }
+
+    function locateByIP(btn) {
+      fetch('https://ipapi.co/json/')
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+          btn.textContent = 'My Location';
+          btn.disabled = false;
+          if (!data.latitude || !data.longitude) throw new Error('no coords');
+          placeLocationMarker(data.latitude, data.longitude, 'Approximate location (IP-based)');
+        })
+        .catch(function() {
+          btn.textContent = 'My Location';
+          btn.disabled = false;
+          alert('Could not determine your location.');
+        });
+    }
+
+    document.getElementById('locate-btn').addEventListener('click', function() {
+      const btn = this;
+      btn.textContent = 'Locating…';
+      btn.disabled = true;
+
+      if (!navigator.geolocation) {
+        locateByIP(btn);
+        return;
+      }
+
+      navigator.geolocation.getCurrentPosition(
+        function(pos) {
+          btn.textContent = 'My Location';
+          btn.disabled = false;
+          placeLocationMarker(pos.coords.latitude, pos.coords.longitude, 'You are here');
+        },
+        function(err) {
+          if (err.code === 3) {
+            locateByIP(btn);
+          } else {
+            btn.textContent = 'My Location';
+            btn.disabled = false;
+            const msgs = {
+              1: 'Location access denied — check browser/system permissions.',
+              2: 'Position unavailable.'
+            };
+            alert(msgs[err.code] || 'Could not get location.');
+          }
+        },
+        { timeout: 8000, maximumAge: 60000 }
+      );
+    });
+
+    fetchAndRender();
+    setInterval(fetchAndRender, REFRESH_MS);
+  </script>
+
+</body>
+</html>
